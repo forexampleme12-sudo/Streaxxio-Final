@@ -123,7 +123,7 @@ object Store {
 
     // ---- repos
     suspend fun repos(): List<RepoRow> = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.rawQuery("SELECT * FROM repos ORDER BY name", null).use { c ->
+        db(ctx()).writableDatabase.writableDatabase.writableDatabase.rawQuery("SELECT * FROM repos ORDER BY name", null).use { c ->
             buildList {
                 while (c.moveToNext()) add(
                     RepoRow(
@@ -141,13 +141,13 @@ object Store {
             put("description", r.description); put("manifestVersion", r.manifestVersion)
             put("enabled", if (r.enabled) 1 else 0); put("lastSync", r.lastSync)
         }
-        db(ctx()).writableDatabase.writableDatabase.insertWithOnConflict("repos", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+        db(ctx()).writableDatabase.writableDatabase.writableDatabase.insertWithOnConflict("repos", null, v, SQLiteDatabase.CONFLICT_REPLACE)
         Unit
     }
 
     suspend fun setRepoEnabled(url: String, enabled: Boolean) = withContext(Dispatchers.IO) {
         val v = ContentValues().apply { put("enabled", if (enabled) 1 else 0) }
-        db(ctx()).writableDatabase.writableDatabase.update("repos", v, "url=?", arrayOf(url))
+        db(ctx()).writableDatabase.writableDatabase.writableDatabase.update("repos", v, "url=?", arrayOf(url))
         Unit
     }
 
@@ -160,13 +160,13 @@ object Store {
 
     suspend fun touchRepoSync(url: String, time: Long) = withContext(Dispatchers.IO) {
         val v = ContentValues().apply { put("lastSync", time) }
-        db(ctx()).writableDatabase.writableDatabase.update("repos", v, "url=?", arrayOf(url))
+        db(ctx()).writableDatabase.writableDatabase.writableDatabase.update("repos", v, "url=?", arrayOf(url))
         Unit
     }
 
     // ---- plugins
     suspend fun plugins(): List<PluginRow> = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.rawQuery("SELECT * FROM plugins ORDER BY name COLLATE NOCASE", null).use { c ->
+        db(ctx()).writableDatabase.writableDatabase.writableDatabase.rawQuery("SELECT * FROM plugins ORDER BY name COLLATE NOCASE", null).use { c ->
             buildList {
                 while (c.moveToNext()) add(
                     PluginRow(
@@ -183,7 +183,7 @@ object Store {
     }
 
     suspend fun upsertPlugin(p: PluginRow) = withContext(Dispatchers.IO) {
-        val installedRow = db(ctx()).writableDatabase.writableDatabase.rawQuery(
+        val installedRow = db(ctx()).writableDatabase.writableDatabase.writableDatabase.rawQuery(
             "SELECT installed, filePath, autoInstall FROM plugins WHERE internalName=?",
             arrayOf(p.internalName)
         ).use { c -> if (c.moveToFirst()) Triple(c.getInt(0) == 1, c.getString(1), c.getInt(2) == 1) else null }
@@ -202,7 +202,7 @@ object Store {
             putKeep(v, "installed", 1); putKeep(v, "filePath", installedRow.second)
             putKeep(v, "autoInstall", if (installedRow.third) 1 else 0)
         }
-        db(ctx()).writableDatabase.writableDatabase.insertWithOnConflict("plugins", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+        db(ctx()).writableDatabase.writableDatabase.writableDatabase.insertWithOnConflict("plugins", null, v, SQLiteDatabase.CONFLICT_REPLACE)
         Unit
     }
 
@@ -221,18 +221,18 @@ object Store {
                 put("installed", if (installed) 1 else 0)
                 if (filePath != null) put("filePath", filePath) else putNull("filePath")
             }
-            db(ctx()).writableDatabase.writableDatabase.update("plugins", v, "internalName=?", arrayOf(internalName))
+            db(ctx()).writableDatabase.writableDatabase.writableDatabase.update("plugins", v, "internalName=?", arrayOf(internalName))
             Unit
         }
 
     suspend fun deletePlugin(internalName: String) = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.delete("plugins", "internalName=?", arrayOf(internalName))
+        db(ctx()).writableDatabase.writableDatabase.writableDatabase.delete("plugins", "internalName=?", arrayOf(internalName))
         Unit
     }
 
     // ---- downloads
     suspend fun downloads(): List<DownloadRow> = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.rawQuery("SELECT * FROM downloads ORDER BY createdAt DESC", null).use { c ->
+        db(ctx()).writableDatabase.writableDatabase.writableDatabase.rawQuery("SELECT * FROM downloads ORDER BY createdAt DESC", null).use { c ->
             buildList {
                 while (c.moveToNext()) add(
                     DownloadRow(
@@ -253,7 +253,7 @@ object Store {
                 put("status", 0); put("createdAt", System.currentTimeMillis())
                 put("headers", headersJson(headers))
             }
-            db(ctx()).writableDatabase.writableDatabase.insert("downloads", null, v)
+            db(ctx()).writableDatabase.writableDatabase.writableDatabase.insert("downloads", null, v)
         }
 
     suspend fun updateDownload(id: Long, done: Long, total: Long, status: Int?) = withContext(Dispatchers.IO) {
@@ -261,24 +261,24 @@ object Store {
             put("doneBytes", done); put("totalBytes", total)
             if (status != null) put("status", status)
         }
-        db(ctx()).writableDatabase.writableDatabase.update("downloads", v, "id=?", arrayOf(id.toString()))
+        db(ctx()).writableDatabase.writableDatabase.writableDatabase.update("downloads", v, "id=?", arrayOf(id.toString()))
         Unit
     }
 
     suspend fun deleteDownload(id: Long) = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.delete("downloads", "id=?", arrayOf(id.toString()))
+        db(ctx()).writableDatabase.writableDatabase.writableDatabase.delete("downloads", "id=?", arrayOf(id.toString()))
         Unit
     }
 
     /** Called at startup: any row left "running" by a killed process re-queues. */
     suspend fun resetRunningDownloads() = withContext(Dispatchers.IO) {
         val v = ContentValues().apply { put("status", 0) }
-        db(ctx()).writableDatabase.writableDatabase.update("downloads", v, "status=1", null)
+        db(ctx()).writableDatabase.writableDatabase.writableDatabase.update("downloads", v, "status=1", null)
         Unit
     }
 
     suspend fun nextQueuedDownload(): DownloadRow? = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.rawQuery("SELECT * FROM downloads WHERE status=0 ORDER BY createdAt LIMIT 1", null).use { c ->
+        db(ctx()).writableDatabase.writableDatabase.writableDatabase.rawQuery("SELECT * FROM downloads WHERE status=0 ORDER BY createdAt LIMIT 1", null).use { c ->
             if (c.moveToFirst()) DownloadRow(
                 id = c.getLong(0), title = c.getString(1), url = c.getString(2),
                 filePath = c.getString(3), totalBytes = c.getLong(4), doneBytes = c.getLong(5),
@@ -295,12 +295,12 @@ object Store {
             put("data", p.data); put("positionMs", p.positionMs); put("durationMs", p.durationMs)
             put("updatedAt", p.updatedAt)
         }
-        db(ctx()).writableDatabase.writableDatabase.insertWithOnConflict("progress", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+        db(ctx()).writableDatabase.writableDatabase.writableDatabase.insertWithOnConflict("progress", null, v, SQLiteDatabase.CONFLICT_REPLACE)
         Unit
     }
 
     suspend fun recentProgress(limit: Int): List<ProgressRow> = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.rawQuery("SELECT * FROM progress ORDER BY updatedAt DESC LIMIT ?", arrayOf(limit.toString())).use { c ->
+        db(ctx()).writableDatabase.writableDatabase.writableDatabase.rawQuery("SELECT * FROM progress ORDER BY updatedAt DESC LIMIT ?", arrayOf(limit.toString())).use { c ->
             buildList {
                 while (c.moveToNext()) add(
                     ProgressRow(
@@ -315,7 +315,7 @@ object Store {
     }
 
     suspend fun clearProgress(key: String) = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.delete("progress", "key=?", arrayOf(key))
+        db(ctx()).writableDatabase.writableDatabase.writableDatabase.delete("progress", "key=?", arrayOf(key))
         Unit
     }
 
