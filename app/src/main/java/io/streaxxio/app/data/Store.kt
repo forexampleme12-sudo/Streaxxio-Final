@@ -31,7 +31,7 @@ data class PluginRow(
     val tvTypes: List<String>,
     val iconUrl: String?,
     val description: String?,
-    val status: Int,          // 0 down, 1 ok, 2 slow, 3 beta
+    val status: Int,
     val fileHash: String?,
     val installed: Boolean,
     val filePath: String?,
@@ -45,19 +45,19 @@ data class DownloadRow(
     val filePath: String,
     val totalBytes: Long,
     val doneBytes: Long,
-    val status: Int,          // 0 queued, 1 running, 2 done, 3 error, 4 cancelled
+    val status: Int,
     val createdAt: Long,
     val headers: Map<String, String>,
 )
 
 data class ProgressRow(
-    val key: String,          // apiName|pageUrl
+    val key: String,
     val apiName: String,
     val title: String,
     val posterUrl: String?,
     val pageUrl: String,
-    val kind: String,         // "movie" | "episode"
-    val data: String,         // loadLinks data (movie dataUrl or episode data)
+    val kind: String,
+    val data: String,
     val positionMs: Long,
     val durationMs: Long,
     val updatedAt: Long,
@@ -65,11 +65,6 @@ data class ProgressRow(
 
 // ---------------------------------------------------------------- db
 
-/**
- * Plain SQLite store. Deliberately not Room: the annotation-processor toolchain
- * was a recurring source of build/runtime breakage for this project, and the
- * schema here is four flat tables.
- */
 class Db(context: Context) : SQLiteOpenHelper(context, "streaxxio.db", null, 1) {
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -107,6 +102,8 @@ object Store {
     private fun db(context: Context): Db =
         helper ?: synchronized(this) { helper ?: Db(context.applicationContext).also { helper = it } }
 
+    private fun writable(): SQLiteDatabase = db(ctx()).writableDatabase
+
     private fun jsonList(list: List<String>): String = JSONArray(list).toString()
     private fun parseList(s: String?): List<String> =
         if (s.isNullOrBlank()) emptyList()
@@ -121,9 +118,8 @@ object Store {
             val o = JSONObject(s); o.keys().asSequence().associateWith { o.getString(it) }
         }.getOrDefault(emptyMap())
 
-    // ---- repos
     suspend fun repos(): List<RepoRow> = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.writableDatabase.rawQuery("SELECT * FROM repos ORDER BY name", null).use { c ->
+        writable().rawQuery("SELECT * FROM repos ORDER BY name", null).use { c ->
             buildList {
                 while (c.moveToNext()) add(
                     RepoRow(
@@ -141,32 +137,31 @@ object Store {
             put("description", r.description); put("manifestVersion", r.manifestVersion)
             put("enabled", if (r.enabled) 1 else 0); put("lastSync", r.lastSync)
         }
-        db(ctx()).writableDatabase.writableDatabase.writableDatabase.insertWithOnConflict("repos", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+        writable().insertWithOnConflict("repos", null, v, SQLiteDatabase.CONFLICT_REPLACE)
         Unit
     }
 
     suspend fun setRepoEnabled(url: String, enabled: Boolean) = withContext(Dispatchers.IO) {
         val v = ContentValues().apply { put("enabled", if (enabled) 1 else 0) }
-        db(ctx()).writableDatabase.writableDatabase.writableDatabase.update("repos", v, "url=?", arrayOf(url))
+        writable().update("repos", v, "url=?", arrayOf(url))
         Unit
     }
 
     suspend fun deleteRepo(url: String) = withContext(Dispatchers.IO) {
-        val d = db(ctx())
-        d.delete("plugins", "repoUrl=?", arrayOf(url))
-        d.delete("repos", "url=?", arrayOf(url))
+        val w = writable()
+        w.delete("plugins", "repoUrl=?", arrayOf(url))
+        w.delete("repos", "url=?", arrayOf(url))
         Unit
     }
 
     suspend fun touchRepoSync(url: String, time: Long) = withContext(Dispatchers.IO) {
         val v = ContentValues().apply { put("lastSync", time) }
-        db(ctx()).writableDatabase.writableDatabase.writableDatabase.update("repos", v, "url=?", arrayOf(url))
+        writable().update("repos", v, "url=?", arrayOf(url))
         Unit
     }
 
-    // ---- plugins
     suspend fun plugins(): List<PluginRow> = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.writableDatabase.rawQuery("SELECT * FROM plugins ORDER BY name COLLATE NOCASE", null).use { c ->
+        writable().rawQuery("SELECT * FROM plugins ORDER BY name COLLATE NOCASE", null).use { c ->
             buildList {
                 while (c.moveToNext()) add(
                     PluginRow(
@@ -183,7 +178,8 @@ object Store {
     }
 
     suspend fun upsertPlugin(p: PluginRow) = withContext(Dispatchers.IO) {
-        val installedRow = db(ctx()).writableDatabase.writableDatabase.writableDatabase.rawQuery(
+        val w = writable()
+        val installedRow = w.rawQuery(
             "SELECT installed, filePath, autoInstall FROM plugins WHERE internalName=?",
             arrayOf(p.internalName)
         ).use { c -> if (c.moveToFirst()) Triple(c.getInt(0) == 1, c.getString(1), c.getInt(2) == 1) else null }
@@ -192,17 +188,15 @@ object Store {
             put("url", p.url); put("version", p.version); put("language", p.language)
             put("tvTypes", jsonList(p.tvTypes)); put("iconUrl", p.iconUrl)
             put("description", p.description); put("status", p.status); put("fileHash", p.fileHash)
-            // keep local install state unless caller asks for an explicit change
             put("installed", if (p.installed) 1 else 0)
             put("filePath", p.filePath)
             put("autoInstall", if (p.autoInstall) 1 else 0)
         }
-        // preserve previous install metadata when re-syncing an uninstalled row
         if (installedRow != null && !p.installed && installedRow.first) {
             putKeep(v, "installed", 1); putKeep(v, "filePath", installedRow.second)
             putKeep(v, "autoInstall", if (installedRow.third) 1 else 0)
         }
-        db(ctx()).writableDatabase.writableDatabase.writableDatabase.insertWithOnConflict("plugins", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+        w.insertWithOnConflict("plugins", null, v, SQLiteDatabase.CONFLICT_REPLACE)
         Unit
     }
 
@@ -221,18 +215,17 @@ object Store {
                 put("installed", if (installed) 1 else 0)
                 if (filePath != null) put("filePath", filePath) else putNull("filePath")
             }
-            db(ctx()).writableDatabase.writableDatabase.writableDatabase.update("plugins", v, "internalName=?", arrayOf(internalName))
+            writable().update("plugins", v, "internalName=?", arrayOf(internalName))
             Unit
         }
 
     suspend fun deletePlugin(internalName: String) = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.writableDatabase.delete("plugins", "internalName=?", arrayOf(internalName))
+        writable().delete("plugins", "internalName=?", arrayOf(internalName))
         Unit
     }
 
-    // ---- downloads
     suspend fun downloads(): List<DownloadRow> = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.writableDatabase.rawQuery("SELECT * FROM downloads ORDER BY createdAt DESC", null).use { c ->
+        writable().rawQuery("SELECT * FROM downloads ORDER BY createdAt DESC", null).use { c ->
             buildList {
                 while (c.moveToNext()) add(
                     DownloadRow(
@@ -253,7 +246,7 @@ object Store {
                 put("status", 0); put("createdAt", System.currentTimeMillis())
                 put("headers", headersJson(headers))
             }
-            db(ctx()).writableDatabase.writableDatabase.writableDatabase.insert("downloads", null, v)
+            writable().insert("downloads", null, v)
         }
 
     suspend fun updateDownload(id: Long, done: Long, total: Long, status: Int?) = withContext(Dispatchers.IO) {
@@ -261,24 +254,23 @@ object Store {
             put("doneBytes", done); put("totalBytes", total)
             if (status != null) put("status", status)
         }
-        db(ctx()).writableDatabase.writableDatabase.writableDatabase.update("downloads", v, "id=?", arrayOf(id.toString()))
+        writable().update("downloads", v, "id=?", arrayOf(id.toString()))
         Unit
     }
 
     suspend fun deleteDownload(id: Long) = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.writableDatabase.delete("downloads", "id=?", arrayOf(id.toString()))
+        writable().delete("downloads", "id=?", arrayOf(id.toString()))
         Unit
     }
 
-    /** Called at startup: any row left "running" by a killed process re-queues. */
     suspend fun resetRunningDownloads() = withContext(Dispatchers.IO) {
         val v = ContentValues().apply { put("status", 0) }
-        db(ctx()).writableDatabase.writableDatabase.writableDatabase.update("downloads", v, "status=1", null)
+        writable().update("downloads", v, "status=1", null)
         Unit
     }
 
     suspend fun nextQueuedDownload(): DownloadRow? = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.writableDatabase.rawQuery("SELECT * FROM downloads WHERE status=0 ORDER BY createdAt LIMIT 1", null).use { c ->
+        writable().rawQuery("SELECT * FROM downloads WHERE status=0 ORDER BY createdAt LIMIT 1", null).use { c ->
             if (c.moveToFirst()) DownloadRow(
                 id = c.getLong(0), title = c.getString(1), url = c.getString(2),
                 filePath = c.getString(3), totalBytes = c.getLong(4), doneBytes = c.getLong(5),
@@ -287,7 +279,6 @@ object Store {
         }
     }
 
-    // ---- progress
     suspend fun putProgress(p: ProgressRow) = withContext(Dispatchers.IO) {
         val v = ContentValues().apply {
             put("key", p.key); put("apiName", p.apiName); put("title", p.title)
@@ -295,12 +286,12 @@ object Store {
             put("data", p.data); put("positionMs", p.positionMs); put("durationMs", p.durationMs)
             put("updatedAt", p.updatedAt)
         }
-        db(ctx()).writableDatabase.writableDatabase.writableDatabase.insertWithOnConflict("progress", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+        writable().insertWithOnConflict("progress", null, v, SQLiteDatabase.CONFLICT_REPLACE)
         Unit
     }
 
     suspend fun recentProgress(limit: Int): List<ProgressRow> = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.writableDatabase.rawQuery("SELECT * FROM progress ORDER BY updatedAt DESC LIMIT ?", arrayOf(limit.toString())).use { c ->
+        writable().rawQuery("SELECT * FROM progress ORDER BY updatedAt DESC LIMIT ?", arrayOf(limit.toString())).use { c ->
             buildList {
                 while (c.moveToNext()) add(
                     ProgressRow(
@@ -315,11 +306,10 @@ object Store {
     }
 
     suspend fun clearProgress(key: String) = withContext(Dispatchers.IO) {
-        db(ctx()).writableDatabase.writableDatabase.writableDatabase.delete("progress", "key=?", arrayOf(key))
+        writable().delete("progress", "key=?", arrayOf(key))
         Unit
     }
 
-    // Context holder so static helpers don't need a parameter on every call site
     @Volatile private var appContext: Context? = null
     fun init(context: Context) { appContext = context.applicationContext }
     private fun ctx(): Context = appContext ?: error("Store.init(context) not called")
