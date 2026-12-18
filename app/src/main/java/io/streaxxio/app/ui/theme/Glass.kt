@@ -1,15 +1,11 @@
 package io.streaxxio.app.ui.theme
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -21,11 +17,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
-/**
- * Liquid-glass surface: frosted tint, animated specular sweep, refraction border.
- * The frosted backdrop is faked with a translucent gradient tint so the surface
- * works on every API level (no RenderEffect required below Android 12).
- */
+@Composable
+fun LiquidBackground(content: @Composable BoxScope.() -> Unit) {
+    val glass = LocalGlass.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.radialGradient(
+                    colors = if (glass.isDark) listOf(
+                        Color(0xFF2A1B4E),
+                        Color(0xFF0B0A12),
+                        Color(0xFF06050A)
+                    ) else listOf(
+                        Color(0xFFEDE7FF),
+                        Color(0xFFF7F6FB),
+                        Color(0xFFFFFFFF)
+                    ),
+                    radius = 1200f
+                )
+            ),
+        content = content
+    )
+}
+
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
@@ -41,14 +56,12 @@ fun GlassSurface(
             initialValue = -1.2f,
             targetValue = 1.6f,
             animationSpec = infiniteRepeatable(
-                tween(4600, easing = LinearEasing),
+                tween(3800, easing = LinearEasing),
                 RepeatMode.Restart
             ),
             label = "sweep"
         ).value
-    } else {
-        -1.2f
-    }
+    } else -1.2f
 
     Box(
         modifier = modifier
@@ -57,17 +70,17 @@ fun GlassSurface(
                 Brush.verticalGradient(
                     listOf(
                         glass.tint,
-                        glass.tint.copy(alpha = glass.tint.alpha * 0.55f)
+                        glass.tint.copy(alpha = glass.tint.alpha * 0.75f)
                     )
                 )
             )
             .border(
-                width = 1.dp,
+                width = 1.2.dp,
                 brush = Brush.linearGradient(
                     listOf(
                         glass.stroke.copy(alpha = glass.stroke.alpha * borderAlpha),
-                        glass.stroke.copy(alpha = glass.stroke.alpha * 0.35f * borderAlpha),
-                        glass.stroke.copy(alpha = glass.stroke.alpha * 0.8f * borderAlpha)
+                        Color.Transparent,
+                        glass.stroke.copy(alpha = glass.stroke.alpha * 0.6f * borderAlpha)
                     )
                 ),
                 shape = shape
@@ -78,19 +91,20 @@ fun GlassSurface(
                 if (sweep > -1.1f && sweep < 1.5f) {
                     val w = size.width
                     val x = w * sweep
-                    val grad = Brush.horizontalGradient(
-                        listOf(
-                            Color.Transparent,
-                            Color.White.copy(alpha = if (glass.isDark) 0.06f else 0.30f),
-                            Color.Transparent
-                        ),
-                        startX = x - w * 0.35f,
-                        endX = x + w * 0.35f
+                    drawRect(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = if (glass.isDark) 0.12f else 0.35f),
+                                Color.Transparent
+                            ),
+                            startX = x - w * 0.35f,
+                            endX = x + w * 0.35f
+                        )
                     )
-                    drawRect(grad)
                 }
                 drawLine(
-                    color = Color.White.copy(alpha = if (glass.isDark) 0.10f else 0.5f),
+                    color = Color.White.copy(alpha = if (glass.isDark) 0.18f else 0.65f),
                     start = Offset(size.width * 0.12f, 0.5f),
                     end = Offset(size.width * 0.88f, 0.5f),
                     strokeWidth = 1.5f
