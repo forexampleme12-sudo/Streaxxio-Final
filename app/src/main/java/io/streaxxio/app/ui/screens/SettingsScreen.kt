@@ -33,7 +33,7 @@ import io.streaxxio.app.ui.theme.LocalGlass
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(onBack: () -> Unit = {}) {
     val glass = LocalGlass.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
