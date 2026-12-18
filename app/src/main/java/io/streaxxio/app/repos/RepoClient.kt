@@ -17,7 +17,6 @@ data class RepoManifest(
     val description: String? = null,
     val manifestVersion: Int? = 1,
     val pluginLists: List<String>? = null,
-    // legacy repos inline the plugin array directly in repo.json
     val plugins: List<RepoPlugin>? = null,
 )
 
@@ -39,7 +38,9 @@ data class RepoPlugin(
     val fileHash: String? = null,
 )
 
-/** Fetches CloudStream repository manifests and plugin files. */
+@Serializable
+data class PluginListWrapper(val plugins: List<RepoPlugin> = emptyList())
+
 object RepoClient {
 
     val http: OkHttpClient by lazy {
@@ -51,7 +52,7 @@ object RepoClient {
             .build()
     }
 
-    private suspend fun text(url: String): String = withContext(Dispatchers.IO) {
+    internal suspend fun text(url: String): String = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(url)
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
             .build()
@@ -67,19 +68,25 @@ object RepoClient {
     suspend fun fetchPluginList(url: String): List<RepoPlugin> =
         json.decodeFromString(text(url))
 
-    /** All plugins of a repo: every pluginLists entry + any inline legacy list. */
     suspend fun fetchAllPlugins(repoUrl: String): List<RepoPlugin> {
         val manifest = fetchManifest(repoUrl)
-        val fromLists = (manifest.pluginLists ?: emptyList()).flatMap { listUrl ->
-            runCatching { fetchPluginList(listUrl) }.getOrDefault(emptyList())
+        val all = mutableListOf<RepoPlugin>()
+        for (listUrl in manifest.pluginLists ?: emptyList()) {
+            val resolved = if (listUrl.startsWith("http")) listUrl
+            else repoUrl.substringBeforeLast('/') + "/" + listUrl.trimStart('/')
+            val raw = text(resolved)
+            val fromArray = runCatching { json.decodeFromString<List<RepoPlugin>>(raw) }.getOrNull()
+            if (fromArray != null) {
+                all += fromArray
+            } else {
+                val wrapped = runCatching { json.decodeFromString<PluginListWrapper>(raw) }.getOrNull()
+                if (wrapped != null) all += wrapped.plugins
+            }
         }
-        return fromLists + (manifest.plugins ?: emptyList())
+        all += manifest.plugins ?: emptyList()
+        return all
     }
 
-    /**
-     * Downloads a .cs3 into [dest] via a temp file, verifying the sha256 hash
-     * when the manifest provides one (same policy as CloudStream).
-     */
     suspend fun downloadPlugin(pluginUrl: String, dest: File, expectedHash: String?): File =
         withContext(Dispatchers.IO) {
             val tmp = File(dest.parentFile, dest.name + ".tmp")

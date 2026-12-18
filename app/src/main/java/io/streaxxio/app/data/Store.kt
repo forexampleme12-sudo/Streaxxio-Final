@@ -65,7 +65,7 @@ data class ProgressRow(
 
 // ---------------------------------------------------------------- db
 
-class Db(context: Context) : SQLiteOpenHelper(context, "streaxxio.db", null, 1) {
+class Db(context: Context) : SQLiteOpenHelper(context, "streaxxio.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -94,7 +94,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "streaxxio.db", null, 1) 
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { db.execSQL("DROP TABLE IF EXISTS repos"); db.execSQL("DROP TABLE IF EXISTS plugins"); db.execSQL("DROP TABLE IF EXISTS downloads"); db.execSQL("DROP TABLE IF EXISTS progress"); onCreate(db) }
 }
 
 object Store {
