@@ -1,9 +1,25 @@
 package io.streaxxio.app.ui
 
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -11,28 +27,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.Text
-import androidx.compose.ui.text.TextStyle
-import io.streaxxio.app.ui.theme.LocalGlass
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun SplashOverlay(onFinished: () -> Unit) {
-    val glass = LocalGlass.current
-    var visible by remember { mutableStateOf(true) }
-
-    // Entrance animation
     val alpha = remember { Animatable(0f) }
     val scale = remember { Animatable(0.85f) }
     val subtitleOffsetY = remember { Animatable(60f) }
     val subtitleAlpha = remember { Animatable(0f) }
-    val logoShadowShift = remember { Animatable(-80f) }
+    val shadowShift = remember { Animatable(-80f) }
+    val fadeOut = remember { Animatable(1f) }
 
-    // Pulse loop for the dynamic shadow
     val infinite = rememberInfiniteTransition(label = "shadow_pulse")
     val pulse by infinite.animateFloat(
         initialValue = 0.65f,
@@ -44,40 +54,17 @@ fun SplashOverlay(onFinished: () -> Unit) {
         label = "pulse"
     )
 
-    // Final fade out
-    val fadeOut = remember { Animatable(1f) }
-
     LaunchedEffect(Unit) {
-        // 1. Logo + title fade/scale in
-        launch {
-            alpha.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
-        }
-        launch {
-            scale.animateTo(1f, tween(800, easing = FastOutSlowInEasing))
-        }
-
-        // 2. "Designed by RayT" slides up from underneath
+        launch { alpha.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
+        launch { scale.animateTo(1f, tween(800, easing = FastOutSlowInEasing)) }
         delay(350)
-        launch {
-            subtitleAlpha.animateTo(1f, tween(550, easing = FastOutSlowInEasing))
-        }
-        launch {
-            subtitleOffsetY.animateTo(0f, tween(650, easing = FastOutSlowInEasing))
-        }
-
-        // 3. Dynamic shadow sweep left-to-right
-        launch {
-            logoShadowShift.animateTo(80f, tween(1600, easing = LinearEasing))
-        }
-
-        // 4. Hold briefly then fade whole splash out
+        launch { subtitleAlpha.animateTo(1f, tween(550, easing = FastOutSlowInEasing)) }
+        launch { subtitleOffsetY.animateTo(0f, tween(650, easing = FastOutSlowInEasing)) }
+        launch { shadowShift.animateTo(80f, tween(1600, easing = LinearEasing)) }
         delay(1800)
-        fadeOut.animateTo(0f, tween(450, easing = FastOutLinearInEasing))
-        visible = false
+        fadeOut.animateTo(0f, tween(450, easing = FastOutSlowInEasing))
         onFinished()
     }
-
-    if (!visible) return
 
     Box(
         modifier = Modifier
@@ -102,7 +89,6 @@ fun SplashOverlay(onFinished: () -> Unit) {
                 this.scaleY = scale.value
             }
         ) {
-            // Dynamic glowing shadow behind STREAXXIO
             Box(contentAlignment = Alignment.Center) {
                 Box(
                     modifier = Modifier
@@ -110,7 +96,7 @@ fun SplashOverlay(onFinished: () -> Unit) {
                         .height(60.dp)
                         .blur(32.dp)
                         .graphicsLayer {
-                            translationX = logoShadowShift.value
+                            translationX = shadowShift.value
                             this.alpha = 0.55f * pulse
                         }
                         .background(
@@ -139,8 +125,8 @@ fun SplashOverlay(onFinished: () -> Unit) {
                                 Color(0xFF9D6BFF),
                                 Color.White
                             ),
-                            start = Offset(logoShadowShift.value - 120f, 0f),
-                            end = Offset(logoShadowShift.value + 220f, 120f)
+                            start = Offset(shadowShift.value - 120f, 0f),
+                            end = Offset(shadowShift.value + 220f, 120f)
                         )
                     )
                 )
@@ -148,14 +134,12 @@ fun SplashOverlay(onFinished: () -> Unit) {
 
             Spacer(Modifier.height(16.dp))
 
-            // "Designed by RayT" coming from underneath
             Text(
                 text = "Designed by RayT",
                 color = Color(0xFFC9B3FF),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 1.5.sp,
-                textAlign = TextAlign.Center,
                 modifier = Modifier.graphicsLayer {
                     this.alpha = subtitleAlpha.value
                     this.translationY = subtitleOffsetY.value
