@@ -1,5 +1,7 @@
 package io.streaxxio.app.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -17,6 +19,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -65,53 +70,60 @@ private val tabs = listOf(
 @Composable
 fun AppRoot() {
     val nav = rememberNavController()
+    var showSplash by remember { mutableStateOf(true) }
 
-    LiquidBackground {
-        Scaffold(
-            containerColor = Color.Transparent,
-            bottomBar = {
-                val backStack by nav.currentBackStackEntryAsState()
-                val route = backStack?.destination?.route
-                if (route != null && tabs.any { it.route == route }) {
-                    GlassBottomBar(current = route, onSelect = { tab ->
-                        nav.navigate(tab) {
-                            popUpTo("home") { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    })
+    Box(Modifier.fillMaxSize()) {
+        LiquidBackground {
+            Scaffold(
+                containerColor = Color.Transparent,
+                bottomBar = {
+                    val backStack by nav.currentBackStackEntryAsState()
+                    val route = backStack?.destination?.route
+                    if (route != null && tabs.any { it.route == route }) {
+                        GlassBottomBar(current = route, onSelect = { tab ->
+                            nav.navigate(tab) {
+                                popUpTo("home") { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        })
+                    }
+                }
+            ) { padding ->
+                NavHost(
+                    navController = nav,
+                    startDestination = "home",
+                    modifier = Modifier.padding(padding),
+                ) {
+                    composable("home") {
+                        HomeScreen(
+                            onOpenDetail = { api, url -> openDetail(nav, api, url) },
+                            onOpenPlayer = { nav.navigate("player") },
+                        )
+                    }
+                    composable("search") {
+                        SearchScreen(onOpenDetail = { api, url -> openDetail(nav, api, url) })
+                    }
+                    composable("downloads") {
+                        DownloadsScreen(onPlay = { nav.navigate("player") })
+                    }
+                    composable("extensions") { ExtensionsScreen() }
+                    composable("settings") { SettingsScreen() }
+                    composable("detail") {
+                        DetailScreen(
+                            onBack = { nav.popBackStack() },
+                            onOpenPlayer = { nav.navigate("player") },
+                        )
+                    }
+                    composable("player") {
+                        PlayerScreen(onBack = { nav.popBackStack() })
+                    }
                 }
             }
-        ) { padding ->
-            NavHost(
-                navController = nav,
-                startDestination = "home",
-                modifier = Modifier.padding(padding),
-            ) {
-                composable("home") {
-                    HomeScreen(
-                        onOpenDetail = { api, url -> openDetail(nav, api, url) },
-                        onOpenPlayer = { nav.navigate("player") },
-                    )
-                }
-                composable("search") {
-                    SearchScreen(onOpenDetail = { api, url -> openDetail(nav, api, url) })
-                }
-                composable("downloads") {
-                    DownloadsScreen(onPlay = { nav.navigate("player") })
-                }
-                composable("extensions") { ExtensionsScreen() }
-                composable("settings") { SettingsScreen() }
-                composable("detail") {
-                    DetailScreen(
-                        onBack = { nav.popBackStack() },
-                        onOpenPlayer = { nav.navigate("player") },
-                    )
-                }
-                composable("player") {
-                    PlayerScreen(onBack = { nav.popBackStack() })
-                }
-            }
+        }
+
+        if (showSplash) {
+            SplashOverlay(onFinished = { showSplash = false })
         }
     }
 }
