@@ -1,200 +1,180 @@
 package io.streaxxio.app.player
 
-import android.net.Uri
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.HighQuality
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
-import com.lagradost.cloudstream3.SubtitleFile
-import com.lagradost.cloudstream3.USER_AGENT
-import com.lagradost.cloudstream3.utils.ExtractorLink
+import io.streaxxio.app.data.MediaDownloader
 import io.streaxxio.app.data.ProgressRow
 import io.streaxxio.app.data.Store
-import io.streaxxio.app.domain.ProviderCalls
-import io.streaxxio.app.download.Downloader
-import io.streaxxio.app.ui.EmptyState
-import io.streaxxio.app.ui.LoadingDots
 import io.streaxxio.app.ui.NavBus
-import io.streaxxio.app.ui.theme.GlassSurface
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.File
 
-@androidx.annotation.OptIn(UnstableApi::class)
+@OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val args = NavBus.play
     val scope = rememberCoroutineScope()
-    val args = remember { NavBus.play }
-    if (args == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState("Nothing to play") }
+
+    if (args == null || args.data.isBlank()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("No stream URL provided", color = Color.White)
+        }
         return
     }
 
-    var links by remember { mutableStateOf<List<ExtractorLink>>(emptyList()) }
-    var subs by remember { mutableStateOf<List<SubtitleFile>>(emptyList()) }
-    var loading by remember { mutableStateOf(args.kind != "file") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var selectedLink by remember { mutableStateOf<ExtractorLink?>(null) }
-    var showQualityMenu by remember { mutableStateOf(false) }
-    var startMs by remember { mutableLongStateOf(args.startMs) }
+    val exoPlayer = remember(args.data) {
+        val dataSourceFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setUserAgent(args.headers["User-Agent"] ?: "Streaxxio/1.0 (Android)")
+            .setDefaultRequestProperties(args.headers)
 
-    val player = remember {
-        ExoPlayer.Builder(context).build().apply {
-            repeatMode = Player.REPEAT_MODE_OFF
-            playWhenReady = true
-        }
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .build()
+            .apply {
+                setMediaItem(MediaItem.fromUri(args.data))
+                prepare()
+                if (args.startMs > 0L) seekTo(args.startMs)
+                playWhenReady = true
+            }
     }
-    var playerReady by remember { mutableStateOf(false) }
 
-    fun loadLinks() {
-        if (args.kind == "file") return
-        loading = true; error = null
+    fun persistProgress() {
+        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val dur = exoPlayer.duration.coerceAtLeast(0L)
         scope.launch {
-            val res = runCatching { ProviderCalls.links(args.apiName, args.data) }
-            res.fold(
-                onSuccess = { r ->
-                    links = r.links
-                    subs = r.subtitles
-                    if (r.links.isEmpty()) error = r.error ?: "No sources found" else selectedLink = r.links.first()
-                },
-                onFailure = { error = it.message ?: "Extraction failed" }
+            Store.putProgress(
+                ProgressRow(
+                    key = "${args.apiName}|${args.pageUrl}",
+                    apiName = args.apiName,
+                    title = args.title,
+                    posterUrl = args.poster,
+                    pageUrl = args.pageUrl,
+                    kind = args.kind,
+                    data = args.data,
+                    positionMs = pos,
+                    durationMs = dur,
+                    updatedAt = System.currentTimeMillis(),
+                )
             )
-            loading = false
         }
     }
 
-    LaunchedEffect(Unit) { loadLinks() }
-
-    LaunchedEffect(selectedLink, args.kind) {
-        val link = selectedLink
-        val isFile = args.kind == "file"
-        if (!isFile && link == null) return@LaunchedEffect
-
-        val httpFactory = OkHttpDataSource.Factory(Downloader.http).apply {
-            val headers = HashMap<String, String>()
-            if (link != null) headers.putAll(link.getAllHeaders())
-            headers.putIfAbsent("User-Agent", USER_AGENT)
-            setDefaultRequestProperties(headers)
-        }
-        val factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpFactory))
-
-        val mediaItem: MediaItem = if (isFile) {
-            MediaItem.fromUri(Uri.fromFile(File(args.data)))
-        } else {
-            val builder = MediaItem.Builder().setUri(link!!.url)
-            if (subs.isNotEmpty()) builder.setSubtitleConfigurations(subs.map { s ->
-                MediaItem.SubtitleConfiguration.Builder(Uri.parse(s.url))
-                    .setLanguage(s.lang)
-                    .setMimeType(mimeFor(s.url))
-                    .build()
-            })
-            builder.build()
-        }
-
-        player.setMediaSource(factory.createMediaSource(mediaItem))
-        player.prepare()
-        if (startMs > 0) player.seekTo(startMs)
-        playerReady = true
-        player.play()
-    }
-
-    LaunchedEffect(playerReady) {
-        if (!playerReady) return@LaunchedEffect
-        while (true) {
-            delay(5_000)
-            val pos = player.currentPosition
-            val dur = player.duration
-            if (pos > 5_000 || (dur > 0 && pos > dur / 20)) {
-                Store.putProgress(ProgressRow("${args.apiName}|${args.pageUrl}", args.apiName, args.title, args.poster, args.pageUrl, if (args.kind == "episode") "episode" else "movie", args.data, pos, if (dur > 0) dur else 0, System.currentTimeMillis()))
-            }
+    LaunchedEffect(exoPlayer) {
+        while (isActive) {
+            delay(5_000L)
+            persistProgress()
         }
     }
 
-    DisposableEffect(player) {
+    DisposableEffect(exoPlayer) {
         onDispose {
-            val pos = runCatching { player.currentPosition }.getOrDefault(0L)
-            val dur = runCatching { player.duration }.getOrDefault(0L).coerceAtLeast(0L)
-            scope.launch {
-                runCatching {
-                    Store.putProgress(ProgressRow("${args.apiName}|${args.pageUrl}", args.apiName, args.title, args.poster, args.pageUrl, if (args.kind == "episode") "episode" else "movie", args.data, pos, dur, System.currentTimeMillis()))
-                }
-            }
-            runCatching { player.release() }
+            persistProgress()
+            exoPlayer.release()
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+    ) {
         AndroidView(
-            factory = { ctx -> PlayerView(ctx).apply { useController = true; setShowSubtitleButton(true); this.player = player } },
-            modifier = Modifier.fillMaxSize()
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    player = exoPlayer
+                    useController = true
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
         )
+
         Row(
-            Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)
+                    )
+                )
+                .statusBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Column(Modifier.weight(1f)) {
-                Text(args.title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                selectedLink?.let { Text("${it.name} · ${it.quality}p", color = Color.White.copy(0.7f), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            }
-            if (args.kind != "file" && links.size > 1) {
-                Box {
-                    IconButton(onClick = { showQualityMenu = true }) { Icon(Icons.Filled.HighQuality, "Quality", tint = Color.White) }
-                    DropdownMenu(expanded = showQualityMenu, onDismissRequest = { showQualityMenu = false }) {
-                        links.forEach { link ->
-                            DropdownMenuItem(
-                                text = { Text("${link.name} · ${link.quality}p" + if (link === selectedLink) "  ✓" else "") },
-                                onClick = { startMs = player.currentPosition; selectedLink = link; showQualityMenu = false }
-                            )
-                        }
-                    }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
+                Text(
+                    text = args.title,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            if (args.kind != "file" && selectedLink != null) {
-                IconButton(onClick = {
-                    val link = selectedLink ?: return@IconButton
-                    scope.launch {
-                        runCatching {
-                            Downloader.enqueue(context, args.title.replace(Regex("[^\\p{L}\\p{N} .-]"), "").take(60), link.url, link.getAllHeaders())
-                        }
-                    }
-                }) {
-                    Icon(Icons.Filled.Download, "Download", tint = Color.White)
-                }
-            }
-        }
-        when {
-            loading -> LoadingDots(Modifier.align(Alignment.Center))
-            error != null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(error ?: "Error", color = Color.White.copy(0.85f), modifier = Modifier.padding(16.dp))
-                GlassSurface(shape = RoundedCornerShape(50), animated = false) {
-                    Text("Retry", color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { loadLinks() }.padding(horizontal = 18.dp, vertical = 9.dp))
-                }
+            IconButton(
+                onClick = {
+                    MediaDownloader.enqueueAndStart(
+                        context = context,
+                        title = args.title,
+                        streamUrl = args.data,
+                        headers = args.headers,
+                    )
+                },
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = "Download", tint = Color.White)
             }
         }
     }
 }
-private fun mimeFor(url: String): String = if (url.endsWith(".vtt", true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
