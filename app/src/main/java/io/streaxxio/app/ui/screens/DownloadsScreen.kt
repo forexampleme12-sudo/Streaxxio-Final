@@ -7,134 +7,96 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.streaxxio.app.data.DownloadRow
-import io.streaxxio.app.download.Downloader
-import io.streaxxio.app.ui.EmptyState
+import io.streaxxio.app.data.MediaDownloader
+import io.streaxxio.app.data.Store
 import io.streaxxio.app.ui.NavBus
-import io.streaxxio.app.ui.theme.GlassSurface
-import io.streaxxio.app.ui.theme.LocalGlass
-import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
-fun DownloadsScreen(onPlay: (NavBus.PlayArgs) -> Unit) {
-    val glass = LocalGlass.current
-    val context = LocalContext.current
-    val downloads by Downloader.downloads.collectAsState()
+fun DownloadsScreen(onPlay: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var rows by remember { mutableStateOf<List<DownloadRow>>(emptyList()) }
 
-    Column(Modifier.fillMaxSize()) {
-        Text(
-            "Downloads",
-            style = MaterialTheme.typography.headlineMedium,
-            color = glass.highText,
-            modifier = Modifier.padding(16.dp)
-        )
+    LaunchedEffect(Unit) {
+        while (true) {
+            rows = runCatching { Store.downloads() }.getOrDefault(emptyList())
+            delay(1_000L)
+        }
+    }
 
-        if (downloads.isEmpty()) {
-            EmptyState("Nothing here yet.\nOpen the player and pick ⤓ Download on a source.")
-        } else {
-            LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
-                items(downloads, key = { it.id }) { row ->
-                    GlassSurface(
-                        shape = RoundedCornerShape(16.dp),
-                        animated = false,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp)
-                    ) {
-                        Column(Modifier.padding(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        row.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = glass.highText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        statusLabel(row),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = glass.midText
-                                    )
-                                }
-                                if (row.status == 0 || row.status == 1) {
-                                    IconButton(onClick = { Downloader.remove(context, row) }) {
-                                        Icon(Icons.Filled.Close, contentDescription = "Cancel", tint = glass.midText)
-                                    }
-                                } else if (row.status == 2) {
-                                    IconButton(onClick = {
-                                        val args = NavBus.PlayArgs(
-                                            apiName = "", data = row.filePath, title = row.title,
-                                            poster = null, pageUrl = "", kind = "file",
-                                        )
-                                        NavBus.play = args
-                                        onPlay(args)
-                                    }) {
-                                        Icon(
-                                            Icons.Filled.PlayArrow,
-                                            contentDescription = "Play",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                            }
-                            if (row.status == 0 || row.status == 1) {
-                                val progress =
-                                    if (row.totalBytes > 0) (row.doneBytes.toFloat() / row.totalBytes).coerceIn(0f, 1f)
-                                    else 0f
-                                LinearProgressIndicator(
-            progress = { progress },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 8.dp),
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Downloads", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                OutlinedButton(onClick = { MediaDownloader.startPendingDownloads() }) { Text("Resume") }
+            }
+        }
+        items(rows, key = { it.id }) { row ->
+            val progress = if (row.totalBytes > 0L) (row.doneBytes.toFloat() / row.totalBytes).coerceIn(0f, 1f) else 0f
+            val statusLabel = when (row.status) {
+                0 -> "Queued"
+                1 -> "Downloading"
+                2 -> "Completed"
+                4 -> "Cancelled"
+                else -> "Error"
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(row.title, color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("$statusLabel • ${row.doneBytes / (1024 * 1024)} MB", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (row.status == 2) {
+                        Button(onClick = {
+                            NavBus.play = NavBus.PlayArgs(
+                                apiName = "Local",
+                                data = row.filePath,
+                                title = row.title,
+                                poster = null,
+                                pageUrl = row.filePath,
+                                kind = "movie",
+                                headers = row.headers,
+                            )
+                            onPlay()
+                        }) { Text("Play Offline") }
                     }
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            Store.deleteDownload(row.id)
+                            rows = Store.downloads()
+                        }
+                    }) { Text("Remove") }
                 }
             }
         }
     }
 }
-
-private fun statusLabel(row: DownloadRow): String = when (row.status) {
-    0 -> "Queued"
-    1 -> "Downloading ${formatBytes(row.doneBytes)}" +
-        (if (row.totalBytes > 0) " / ${formatBytes(row.totalBytes)}" else "")
-    2 -> "Done · ${formatBytes(row.totalBytes)}"
-    4 -> "Cancelled"
-    else -> "Failed"
-}
-
-private fun formatBytes(b: Long): String = when {
-    b >= 1_000_000_000 -> String.format(Locale.US, "%.1f GB", b / 1_000_000_000.0)
-    b >= 1_000_000 -> String.format(Locale.US, "%.1f MB", b / 1_000_000.0)
-    b >= 1_000 -> String.format(Locale.US, "%.0f KB", b / 1_000.0)
-    else -> "$b B"
-}
-
-@Suppress("unused")
-private val unusedWidth = Modifier.width(1.dp)
-@Suppress("unused")
-private val unusedArrangement = Arrangement.Top
