@@ -12,18 +12,18 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 class StreaxxioApp : Application() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
         Store.init(this)
-        MediaDownloader.startPendingDownloads()
-        CloudstreamBridge.install()
+        runCatching { CloudstreamBridge.install() }
 
-        scope.launch {
+        appScope.launch {
             runCatching { RepoStore.seedDefaults(this@StreaxxioApp) }
             runCatching { RepoStore.syncAll(this@StreaxxioApp) }
             runCatching { PluginManager.loadInstalled(this@StreaxxioApp) }
+            runCatching { MediaDownloader.startPendingDownloads() }
         }
     }
 }
