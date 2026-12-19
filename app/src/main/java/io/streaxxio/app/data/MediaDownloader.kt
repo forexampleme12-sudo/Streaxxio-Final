@@ -8,9 +8,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
-import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 
 object MediaDownloader {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -68,43 +65,12 @@ object MediaDownloader {
 
     private suspend fun downloadOne(row: DownloadRow) {
         Store.updateDownload(row.id, row.doneBytes, row.totalBytes, status = 1)
-        val outFile = File(row.filePath)
-        outFile.parentFile?.mkdirs()
-
         runCatching {
-            val conn = (URL(row.url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", row.headers["User-Agent"] ?: "Streaxxio/1.0 (Android)")
-                row.headers.forEach { (k, v) ->
-                    if (!k.equals("User-Agent", ignoreCase = true)) {
-                        setRequestProperty(k, v)
-                    }
-                }
+            HlsDownloader.downloadStream(row) { done, total ->
+                Store.updateDownload(row.id, done, total, status = 1)
             }
-
-            val total = conn.contentLengthLong.coerceAtLeast(0L)
-            var done = 0L
-            var lastReport = 0L
-
-            conn.inputStream.use { input ->
-                FileOutputStream(outFile).use { output ->
-                    val buffer = ByteArray(16 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        output.write(buffer, 0, read)
-                        done += read
-                        val now = System.currentTimeMillis()
-                        if (now - lastReport > 350L) {
-                            Store.updateDownload(row.id, done, total, status = 1)
-                            lastReport = now
-                        }
-                    }
-                }
-            }
-            Store.updateDownload(row.id, done, total.coerceAtLeast(done), status = 2)
+            val size = File(row.filePath).length()
+            Store.updateDownload(row.id, size, size, status = 2)
         }.onFailure {
             Store.updateDownload(row.id, row.doneBytes, row.totalBytes, status = 3)
         }
